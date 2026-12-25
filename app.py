@@ -805,6 +805,7 @@ def fp_preview():
 
 @api_bp.route("/fp/add", methods=["POST"])
 def fp_add():
+    if (resp := auth.require_admin()): return resp
     p = request.get_json(silent=True) or {}
     rid = (p.get("rule_id") or "").strip()
     agent = (p.get("agent_name") or "").strip() or None
@@ -854,6 +855,7 @@ def fp_add():
 
 @api_bp.route("/fp/<int:fp_id>", methods=["DELETE"])
 def fp_delete(fp_id: int):
+    if (resp := auth.require_admin()): return resp
     with db.conn() as c:
         row = c.execute("SELECT * FROM false_positives WHERE id=?", (fp_id,)).fetchone()
     if not row:
@@ -1972,6 +1974,7 @@ def webhooks_list():
 
 @api_bp.route("/webhooks", methods=["POST"])
 def webhooks_create():
+    if (resp := auth.require_admin()): return resp
     p = request.get_json(silent=True) or {}
     name = (p.get("name") or "").strip()
     platform = (p.get("platform") or "").strip().lower()
@@ -1993,6 +1996,7 @@ def webhooks_create():
 
 @api_bp.route("/webhooks/<int:wid>", methods=["PATCH"])
 def webhooks_update(wid: int):
+    if (resp := auth.require_admin()): return resp
     p = request.get_json(silent=True) or {}
     updates: dict = {}
     if "name" in p: updates["name"] = str(p["name"]).strip()
@@ -2017,12 +2021,14 @@ def webhooks_update(wid: int):
 
 @api_bp.route("/webhooks/<int:wid>", methods=["DELETE"])
 def webhooks_delete(wid: int):
+    if (resp := auth.require_admin()): return resp
     db.delete_webhook(wid)
     return ok({"deleted": wid})
 
 
 @api_bp.route("/webhooks/<int:wid>/test", methods=["POST"])
 def webhooks_test(wid: int):
+    if (resp := auth.require_admin()): return resp
     w = db.get_webhook(wid)
     if not w:
         return err("not found", 404)
@@ -2196,6 +2202,10 @@ def _cli_run_oneshot(kind: str) -> int:
         print(f"unknown kind: {kind}", flush=True)
         return 2
     print(f"[{kind}] {result}", flush=True)
+    if isinstance(result, dict) and result.get("error"):
+        return 1
+    if isinstance(result, list) and any(isinstance(x, dict) and x.get("error") for x in result):
+        return 1
     return 0
 
 

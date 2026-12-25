@@ -154,10 +154,20 @@ def parse_wazuh_alert_line(line: str) -> dict[str, Any] | None:
 
 def parse_wazuh_alerts_stream(text: str) -> list[dict[str, Any]]:
     out: list[dict[str, Any]] = []
-    for line in text.splitlines():
+    bad = 0
+    # Use split("\n") rather than splitlines() so U+2028/U+2029/U+0085 inside JSON strings
+    # do not split an alert line in half and silently drop it (HSOC-01).
+    for line in text.split("\n"):
+        if not line.strip():
+            continue
         p = parse_wazuh_alert_line(line)
         if p:
             out.append(p)
+        else:
+            bad += 1
+    if bad:
+        import logging
+        logging.getLogger(__name__).warning("Skipped %d unparseable Wazuh alert line(s)", bad)
     return out
 
 

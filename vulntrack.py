@@ -359,7 +359,9 @@ def rematch_all() -> dict[str, int]:
     assets = db.assets_list()
     new = updated = 0
     valid: set[tuple[int, int]] = set()
+    checked_ids: set[int] = set()
     for row in db.cve_items_list():
+        checked_ids.add(row["id"])
         item = dict(row)
         item["exploited"], item["kev"] = bool(row["exploited"]), bool(row["kev"])
         for asset, confidence, reason in match_item_to_assets(item, assets):
@@ -369,7 +371,7 @@ def rematch_all() -> dict[str, int]:
             valid.add((row["id"], asset["id"]))
             new += created
             updated += not created
-    pruned = db.cve_matches_prune_untouched(valid)
+    pruned = db.cve_matches_prune_untouched(valid, checked_item_ids=checked_ids)
     return {"matches_new": new, "matches_refreshed": updated,
             "matches_pruned": pruned}
 
@@ -466,13 +468,18 @@ def notify_new_matches() -> dict[str, int]:
     cfg = get_config()
     sent = skipped = 0
     for m in db.cve_matches_unnotified():
+        should_mark = True
         if _meets_alert_threshold(m, cfg):
             results = notifications.deliver_vuln_match(dict(m))
             delivered = any(r.get("sent") for r in results)
+            attempted_failed = any("skipped" not in r and not r.get("sent") for r in results)
             log.info("CVE alert %s × %s: %s", m["item_key"], m["asset_name"],
                      [r for r in results if "skipped" not in r] or "all skipped")
             sent += delivered
+            if not delivered and attempted_failed:
+                should_mark = False  # retry on next poll (HSOC-07)
         else:
             skipped += 1
-        db.cve_match_mark_notified(m["id"])
+        if should_mark:
+            db.cve_match_mark_notified(m["id"])
     return {"alerts_sent": sent, "alerts_below_threshold": skipped}

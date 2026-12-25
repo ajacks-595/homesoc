@@ -430,9 +430,11 @@ def first_run_bootstrap() -> dict[str, object]:
     out["hosts"] = sync_hosts_from_context()
     out["briefings"] = sync_briefings()
     try:
-        # Bootstrap pulls a backlog — never dispatch webhooks/AI for it.
-        # Real-time dispatch fires from the alerts poller's runs.
-        out["alerts"] = sync_recent_alerts(dispatch_notifications=False)
+        # Only suppress notifications on a genuinely empty database (first boot),
+        # so alerts arriving during a restart are still notified (HSOC-02).
+        with db.conn() as c:
+            has_alerts = c.execute("SELECT 1 FROM alerts LIMIT 1").fetchone() is not None
+        out["alerts"] = sync_recent_alerts(dispatch_notifications=has_alerts)
     except Exception as e:  # noqa: BLE001
         out["alerts"] = {"error": str(e)}
     db.refresh_fp_alert_counts()
