@@ -10,6 +10,7 @@ import ipaddress
 import logging
 import os
 import socket
+import time
 from datetime import datetime, timezone
 from typing import Any
 from urllib.parse import urlparse
@@ -22,6 +23,7 @@ import database as db
 log = logging.getLogger("soc.notify")
 
 _TIMEOUT = 15
+_RETRY_BACKOFFS = (0.5, 1.5)
 
 # SSRF guard. Loopback / link-local (incl. 169.254.169.254 cloud metadata) /
 # multicast / reserved / unspecified are ALWAYS rejected. Private LAN ranges
@@ -205,16 +207,28 @@ def send_to_webhook(webhook_row, alert: dict[str, Any],
 
     payload = formatter(alert, ai_summary, dedup_count)
 
-    try:
-        # allow_redirects=False: a permitted host must not be able to 302 the
-        # POST onward to an internal address (SSRF bypass).
-        r = requests.post(url, json=payload, timeout=_TIMEOUT, allow_redirects=False)
-    except requests.RequestException as e:
-        return False, f"network error: {e}"
+    last_err = ""
+    for attempt in range(len(_RETRY_BACKOFFS) + 1):
+        try:
+            # allow_redirects=False: a permitted host must not be able to 302 the
+            # POST onward to an internal address (SSRF bypass).
+            r = requests.post(url, json=payload, timeout=_TIMEOUT, allow_redirects=False)
+        except requests.RequestException as e:
+            last_err = f"network error: {e}"
+            if attempt < len(_RETRY_BACKOFFS):
+                time.sleep(_RETRY_BACKOFFS[attempt])
+                continue
+            return False, last_err
 
-    ok = r.status_code in (200, 201, 202, 204)
-    snippet = f"{r.status_code} {r.text[:200]}"
-    return ok, snippet
+        ok = r.status_code in (200, 201, 202, 204)
+        snippet = f"{r.status_code} {r.text[:200]}"
+        if ok:
+            return True, snippet
+        if r.status_code in (429, 500, 502, 503, 504) and attempt < len(_RETRY_BACKOFFS):
+            time.sleep(_RETRY_BACKOFFS[attempt])
+            continue
+        return False, snippet
+    return False, last_err
 
 
 def deliver_alert(alert: dict[str, Any],

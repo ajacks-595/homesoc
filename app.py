@@ -619,7 +619,10 @@ def alerts_export():
 
 @api_bp.route("/alerts/sync", methods=["POST"])
 def alerts_sync():
-    return ok(sync.sync_recent_alerts())
+    res = sync.sync_recent_alerts()
+    if res.get("error"):
+        return err(str(res["error"]), 502, data=res)
+    return ok(res)
 
 
 # ---------- briefings API -------------------------------------------------
