@@ -9,6 +9,8 @@
 # Read alerts.json (live feed + sync)
 wazuh ALL=(ALL) NOPASSWD: /usr/bin/tail -f /var/ossec/logs/alerts/alerts.json
 wazuh ALL=(ALL) NOPASSWD: /usr/bin/cat /var/ossec/logs/alerts/alerts.json
+# Optional: previous-day rotated archive for midnight-boundary catch-up (HSOC-03)
+wazuh ALL=(ALL) NOPASSWD: /usr/bin/cat /var/ossec/logs/alerts/[0-9][0-9][0-9][0-9]/[A-Z][a-z][a-z]/ossec-alerts-[0-9][0-9].json
 
 # Read local_rules.xml (FP manager — load existing suppressions)
 wazuh ALL=(ALL) NOPASSWD: /usr/bin/cat /var/ossec/etc/rules/local_rules.xml

@@ -115,6 +115,26 @@ def sync_recent_alerts(max_bytes: int = 8 * 1024 * 1024,
         return {"fetched": 0, "inserted": 0, "error": str(e)}
     parsed = parsers.parse_wazuh_alerts_stream(text)
 
+    # HSOC-03: if the most recent alert we already stored is missing from
+    # today's tail (e.g. midnight rotation), also read yesterday's archive.
+    try:
+        with db.conn() as c:
+            row = c.execute(
+                "SELECT wazuh_id FROM alerts WHERE wazuh_id IS NOT NULL ORDER BY id DESC LIMIT 1"
+            ).fetchone()
+        last_seen = row["wazuh_id"] if row else None
+    except Exception:  # noqa: BLE001
+        last_seen = None
+    if last_seen and not any(a.get("wazuh_id") == last_seen for a in parsed):
+        try:
+            prev_text = wazuh.fetch_previous_day_alerts_tail(max_bytes=max_bytes)
+            if prev_text:
+                prev_parsed = parsers.parse_wazuh_alerts_stream(prev_text)
+                seen_ids = {a.get("wazuh_id") for a in parsed if a.get("wazuh_id")}
+                parsed = [a for a in prev_parsed if a.get("wazuh_id") not in seen_ids] + parsed
+        except Exception as e:  # noqa: BLE001
+            log.debug("previous-day alert catch-up skipped: %s", e)
+
     with _sync_alerts_lock:
         # Track which wazuh_ids are new (vs already in the DB) so we know which
         # alerts to enrich + dispatch. INSERT OR IGNORE means we can't tell from

@@ -191,6 +191,34 @@ def fetch_alerts_tail(max_bytes: int = 8 * 1024 * 1024) -> str:
     return data.decode("utf-8", errors="replace")
 
 
+def fetch_previous_day_alerts_tail(max_bytes: int = 8 * 1024 * 1024,
+                                   now=None) -> str:
+    """Fetch the previous day's rotated Wazuh alerts file (HSOC-03).
+
+    Returns "" if the archive file is absent or unreadable so callers never fail
+    a normal poll on hosts without the optional archive sudoers rule.
+    """
+    from datetime import datetime, timedelta, timezone
+    ref = now or datetime.now(timezone.utc)
+    yday = ref - timedelta(days=1)
+    archive = f"/var/ossec/logs/alerts/{yday.year}/{yday.strftime('%b')}/ossec-alerts-{yday.day:02d}.json"
+    cp = run_on_wazuh_vm(
+        ["sudo", "-n", "/usr/bin/cat", archive],
+        timeout=30,
+    )
+    if cp.returncode != 0:
+        log.debug("previous-day archive %s unavailable: %s",
+                  archive, cp.stderr.decode(errors="replace")[:200])
+        return ""
+    data = cp.stdout
+    if len(data) > max_bytes:
+        data = data[-max_bytes:]
+        nl = data.find(b"\n")
+        if nl >= 0:
+            data = data[nl + 1:]
+    return data.decode("utf-8", errors="replace")
+
+
 # ---------- agents ---------------------------------------------------------
 
 # /var/ossec/bin/agent_control -l output example:
